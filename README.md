@@ -8,6 +8,8 @@ Every brush stroke is a character: the swirling sky, the stars, the moon, the hi
 
 <img src="preview.png" width="420" alt="The Starry Night drawn with ASCII characters">
 
+Video (23 s, 1080×1920): [starry_night.mp4](starry_night.mp4)
+
 ## How it works
 
 The picture sits on a 90 × 56 grid of characters. Seven functions paint it one layer at a time, and the panel at the bottom types out the real source of the step that is running.
