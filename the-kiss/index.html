@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>the_kiss.js</title>
+<!--
+  the_kiss.js - Gustav Klimt's The Kiss (1907-1908), painted with text characters.
+  Gold leaf, a cliff of flowers, his robe of black and white blocks, her dress of
+  coloured rings, and the two faces. No images, no video, no libraries. Plain Canvas 2D.
+
+  Run:    open this file in Chrome, Edge or Safari. Click to replay.
+  Freeze: add ?t=21 to the URL to stop at second 21.
+  Record: ?render turns the clock off; call renderAt(seconds) yourself.
+
+  The seven "steps" (gold, meadow, aura, robe, dress, lovers, vines) paint the picture.
+  The code panel at the bottom types out the real source of the step that is running.
+  Shapes are placed in "painting units": 0..1000 across and 0..1000 down.
+-->
+<style>
+html,body{margin:0;height:100%;background:#0c0904;overflow:hidden}
+canvas{position:absolute;cursor:pointer}
+</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script id="main">
+const q=new URLSearchParams(location.search);
+
+// ---------- layout ----------
+const W=1080,H=1920,CW=10,CH=16,COLS=108,ROWS=70;
+const SY=150,SH=ROWS*CH,PY=SY+SH;           // header | painting | code panel
+const MONO="'JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace";
+const SIGN_AT=19.6,END=24;
+const MESSAGE='"the kiss", gustav klimt, 1908';
+const BG='#0c0904';
+
+const cv=document.getElementById('c'),cx=cv.getContext('2d');
+const sc=document.createElement('canvas'),gc=document.createElement('canvas'),wc=document.createElement('canvas');
+sc.width=gc.width=wc.width=W;sc.height=gc.height=wc.height=SH;
+const sx=sc.getContext('2d'),gx=gc.getContext('2d'),wx=wc.getContext('2d');
+
+// ---------- helpers ----------
+function rng(s){return()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hash(x,y){let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)|0;
+  h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296}
+const clamp=v=>v<0?0:v>1?1:v, ease=p=>1-Math.pow(1-p,3), sq=v=>v*v;
+const px=x=>x*CW+CW/2, py=y=>y*CH+CH/2;      // cell -> pixel centre
+const U=x=>px(x)*1000/W, V=y=>py(y)*1000/SH; // cell -> painting units
+const X=u=>u*W/1000/CW-.5, Y=v=>v*SH/1000/CH-.5;  // painting units -> cell
+let T=0;                                     // the clock, in seconds
+
+// ---------- the character grid ----------
+const N=COLS*ROWS,CHR=new Array(N),R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N);
+const GLOW=new Uint8Array(N);
+function put(x,y,ch,r,g,b,glow=0){x=Math.round(x);y=Math.round(y);
+  if(x<0||y<0||x>=COLS||y>=ROWS)return;const k=y*COLS+x;
+  CHR[k]=ch;R[k]=r;G[k]=g;B[k]=b;GLOW[k]=glow?1:0}
+function tint(x,y,ch,c,k=1,glow=0){put(x,y,ch,c[0]*k,c[1]*k,c[2]*k,glow)}
+function each(fn){for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)fn(x,y,U(x),V(y))}
+function around(cu,cv,r,fn){           // fn(x,y,distance) for every cell within r
+  if(!(r>0))return;
+  for(let y=Math.max(0,Y(cv-r)|0);y<=Math.min(ROWS-1,Y(cv+r)+1);y++)
+    for(let x=Math.max(0,X(cu-r)|0);x<=Math.min(COLS-1,X(cu+r)+1);x++){
+      const d=Math.hypot(U(x)-cu,V(y)-cv);if(d<=r)fn(x,y,d)}}
+function oval(u,v,[cu,cv,ru,rv,a]){    // 0 at the centre, 1 on the rim
+  const du=u-cu,dv=v-cv,c=Math.cos(a),s=Math.sin(a);
+  return Math.hypot((du*c+dv*s)/ru,(dv*c-du*s)/rv)}
+
+// ---------- palettes ----------
+const LEAF=[[.56,.41,.12],[.7,.52,.15],[.46,.33,.09],[.85,.66,.22]];
+const CLOAK=[[1.2,.95,.28],[1.05,.8,.2],[1.32,1.12,.42],[.92,.7,.16]];
+const RIM=[1.45,1.3,.75],SPARK=[1.6,1.4,.8],GILT=[1.4,1.1,.4];
+const GRASS=[[.24,.52,.14],[.38,.68,.2],[.18,.4,.1],[.55,.74,.24]];
+const BLOOM=[[.85,.4,1],[.45,.5,1.2],[1.25,1.1,.3],[1.2,1.15,1.1],[1.2,.35,.25]];
+const BLOCK=[[.05,.04,.03],[1.2,1.15,1.02],[.68,.68,.64]];
+const RED=[[1.25,.3,.18],[1.3,.55,.35],[.9,.15,.1],[1.2,1,.8]];
+const PURP=[[.8,.28,.85],[1.05,.55,1],[.5,.18,.6],[1.2,1,.8]];
+const BLUE=[[.25,.38,1.15],[.55,.7,1.25],[.15,.2,.7],[1.2,1,.8]];
+const RING=[[1.4,1.2,.5],[.4,.26,.06],[1,.97,.9],[.4,.26,.06]];
+const SKIN=[[1.35,1.12,.92],[1.2,.96,.78],[1.3,1.05,.86]];
+const HAIR=[[.14,.1,.06],[.08,.06,.04],[.3,.62,.3],[.14,.1,.06],[.1,.08,.05]];
+const COPPER=[[1.05,.45,.18],[.85,.32,.12],[1.1,.5,.2],[1.25,1.2,1.1],[.5,.6,1.2]];
+const LASH=[.25,.15,.1],LIP=[1.2,.25,.18],BLUSH=[1.3,.75,.7];
+
+// ---------- the composition ----------
+function bell(u,v){
+  // the golden shape around the lovers: >0 inside (distance to its edge)
+  const r=130,t=v-15,right=690+105*Math.pow(clamp((v-230)/480),1.3);
+  const off=t>=0&&t<r?r-Math.sqrt(r*r-sq(r-t)):0;
+  const bot=u<500?815:815-(u-500)*.27;
+  return Math.min(u-270-off,right-off-u,t,bot-v)}
+const split=v=>470+v*.04;                    // his robe | her dress
+const robeAt=(u,v)=>bell(u,v)>12&&u<split(v)&&v>95;
+const dressAt=(u,v)=>bell(u,v)>12&&u>split(v)+8&&v>225;
+const ground=u=>712-u*.06+14*Math.sin(u/45);  // top of the meadow
+const cliff=v=>835-Math.max(0,v-700)*.18;       // its right-hand edge
+
+const RECTS=[];{const r=rng(1908),used=new Set();   // his black and white blocks
+  for(let n=0;RECTS.length<120&&n<20000;n++){
+    const w=1+(r()*4|0),h=2+(r()*8|0),x=r()*COLS|0,y=r()*ROWS|0;let ok=true;
+    for(let j=-1;j<=h&&ok;j++)for(let i=-1;i<=w&&ok;i++)
+      if(used.has((x+i)+','+(y+j)))ok=false;
+    for(let j=0;j<h&&ok;j++)for(let i=0;i<w&&ok;i++)
+      if(!robeAt(U(x+i),V(y+j)))ok=false;
+    if(!ok)continue;
+    for(let j=-1;j<=h;j++)for(let i=-1;i<=w;i++)used.add((x+i)+','+(y+j));
+    const c=r()<.55?0:r()<.55?1:2;RECTS.push({x,y,w,h,c})}
+  RECTS.sort((a,b)=>a.y-b.y)}
+
+const DOTS=[];{const r=rng(1907);                     // her rings and flowers
+  for(const [cu,cv,pal] of [[520,268,RED],[548,338,PURP],[508,452,BLUE],
+      [565,528,PURP],[522,615,BLUE],[548,722,RED]])
+    for(let i=0;i<7;i++){const a=r()*6.28,d=r()*42;
+      const u=cu+Math.cos(a)*d,v=cv+Math.sin(a)*d*.8;
+      if(dressAt(u,v))DOTS.push([u,v,15+r()*9,pal])}
+  for(let n=0;n<400&&DOTS.length<64;n++){
+    const u=595+r()*170,v=250+r()*470,s=24+r()*16;
+    if(dressAt(u,v)&&bell(u,v)>s*.6&&DOTS.every(([a,b,c])=>Math.hypot(u-a,v-b)>s+c-4))
+      DOTS.push([u,v,s,RING])}
+  DOTS.sort((a,b)=>a[1]-b[1])}
+
+const PARTS=[                                  // [cu,cv,ru,rv,angle], colours, characters
+  [[385,50,95,24,.18],SKIN,'%=%'],             // his arm across the top
+  [[532,55,90,60,0],HAIR,'%&@%#'],              // his dark curls, with ivy
+  [[642,135,50,85,.35],COPPER,'%&%**'],         // her copper hair, with flowers
+  [[470,132,30,48,0],SKIN,'%%&'],              // his cheek and neck
+  [[556,150,68,46,-.34],SKIN,'%&%'],           // her face, tipped back
+  [[484,170,22,38,.2],SKIN,'|%|'],             // her hand on his neck
+  [[540,200,32,22,-.2],SKIN,'=%='],            // her hand under her chin
+  [[492,312,28,76,-.1],SKIN,'|%)'],            // her arm
+  [[768,712,36,52,.5],SKIN,')%)']];            // her feet
+const FACE=[[546,134,'-',LASH],[558,130,'-',LASH],[527,178,'~',LIP],
+  [533,178,'~',LIP],[584,160,'*',BLUSH]];
+
+// ---------- the seven steps (the code panel shows these) ----------
+function gold(t){
+  // gold leaf goes on flake by flake, in square patches
+  each((x,y)=>{
+    if(hash(x,y)>t/2.2)return;
+    const p=hash(x/7|0,y/4|0),h=hash(y,x);
+    const k=.75+.3*p+.12*Math.sin(T*1.6+h*40);
+    tint(x,y,'.,:;'[h*4|0],LEAF[p*4|0],k);
+  });
+  for(let i=0;i<110&&t>1;i++){        // dust drifts and glints
+    const x=(hash(i,3)*COLS+T*(.5+hash(i,5)))%COLS;
+    const y=(hash(i,4)*ROWS-T*.6*hash(i,6)+ROWS*9)%ROWS;
+    const s=Math.sin(T*2+i*1.9);
+    if(s>.5)tint(x,y,s>.9?'*':'+',SPARK,1,1);
+  }
+}
+function meadow(t){
+  // a cliff of flowers grows up, and the grass sways in the wind
+  each((x,y,u,v)=>{
+    const top=1000-ease(clamp(t/2))*(1000-ground(u));
+    if(v<top||u>cliff(v))return;
+    const h=hash(x,y),w=Math.sin(T*1.8+u/60+v/90);
+    if(h<.24)return tint(x,y,h<.06?'@':'*',
+      BLOOM[(h*99|0)%5],.9+.2*w,h<.04);
+    tint(x,y,w>.3?'/':w<-.3?'\\':'|',GRASS[h*4|0]);
+  });
+}
+function aura(t){
+  // a golden bell pours down around them; light runs across it
+  const fill=ease(clamp(t/2.2))*900,run=(T*300)%2400-200;
+  each((x,y,u,v)=>{
+    const e=bell(u,v);
+    if(e<0||v>fill+hash(x,y)*60)return;
+    const s=Math.sin(u/17+2*Math.sin(v/41)+T*.8)
+      *Math.sin(v/21+2*Math.sin(u/33)-T*.6);
+    const shine=Math.exp(-sq((u+v-run)/110));
+    const c=e<12?RIM:CLOAK[(s*2+2)&3];
+    const ch=e<12?'|':s>.35?'@':s>-.2?'o':'~';
+    tint(x,y,ch,c,1+.4*shine,shine>.85);
+  });
+}
+function robe(t){
+  // his robe: black, white and silver blocks, laid like tiles
+  RECTS.forEach((o,n)=>{
+    if(t<n*.03)return;
+    const k=o.c?.9+.18*Math.sin(T*2.4+n):1;  // pale ones shimmer
+    for(let j=0;j<o.h;j++)for(let i=0;i<o.w;i++){
+      const x=o.x+i,y=o.y+j;
+      tint(x,y,'#=:'[o.c],BLOCK[o.c],k);
+    }
+  });
+}
+function dress(t){
+  // her dress blooms: rings that keep flowing outward
+  DOTS.forEach(([u,v,size,pal],n)=>{
+    const r=size*ease(clamp((t-n*.035)/.7));
+    around(u,v,r,(x,y,d)=>{
+      if(!dressAt(U(x),V(y)))return;
+      const ring=Math.floor(d/size*3-T*1.4)&3;
+      if(d<size*.25)return tint(x,y,'@',pal[3],1.1,1);
+      tint(x,y,ring&1?'o':'0',pal[ring],1,pal!==RING&&!ring);
+    });
+  });
+}
+function lovers(t){
+  // then the two of them: her face, his curls, her copper hair
+  PARTS.forEach(([o,pal,chs],n)=>{
+    const p=ease(clamp((t-n*.18)/.9));
+    each((x,y,u,v)=>{
+      if(oval(u,v,o)>p)return;
+      const h=hash(x,y),i=h*chs.length|0;
+      tint(x,y,chs[i%chs.length],pal[i],.92+.1*Math.sin(T*2+h*9));
+    });
+  });
+  if(t>2)FACE.forEach(([u,v,ch,c])=>tint(X(u),Y(v),ch,c));
+}
+function vines(t){
+  // golden strands slip from her feet down the cliff of flowers
+  for(let i=0;i<7;i++){
+    const u0=712+i*12,len=ease(clamp(t/1.8-i*.07))*(285-i*14);
+    for(let v=735;v<735+len;v+=6){
+      const f=(v-735)/285,u=u0-30*f+14*f*Math.sin(v/38+i+T*1.3);
+      tint(X(u),Y(v),i%2?'(':')',GILT,1.1,v+12>735+len);
+    }
+  }
+}
+const STEPS=[[gold,.4],[meadow,3.2],[aura,5.8],[robe,8.6],[dress,11.4],[lovers,14.2],[vines,17]]
+  .map(([fn,at],i,a)=>({fn,at,len:(a[i+1]?a[i+1][1]:SIGN_AT)-at}));
+
+// ---------- painting ----------
+const css=(r,g,b)=>`rgb(${Math.min(255,r*230)|0},${Math.min(255,g*230)|0},${Math.min(255,b*230)|0})`;
+let STROKES=0;
+function paint(){
+  sx.fillStyle=BG;sx.fillRect(0,0,W,SH);gx.clearRect(0,0,W,SH);
+  wx.fillStyle=BG;wx.fillRect(0,0,W,SH);STROKES=0;          // a soft wash of colour
+  for(let k=0;k<N;k++){if(!CHR[k])continue;STROKES++;       // under the strokes
+    wx.fillStyle=css(R[k],G[k],B[k]);wx.fillRect(k%COLS*CW,(k/COLS|0)*CH,CW,CH)}
+  sx.save();sx.filter='blur(6px)';sx.globalAlpha=.5;sx.drawImage(wc,0,0);sx.restore();
+  sx.font='bold 16px '+MONO;sx.textAlign='center';sx.textBaseline='middle';
+  for(let k=0;k<N;k++){const ch=CHR[k];if(!ch)continue;
+    const x=k%COLS,y=k/COLS|0,c=css(R[k],G[k],B[k]);
+    sx.fillStyle=c;sx.fillText(ch,x*CW+CW/2,y*CH+CH/2+1);
+    if(GLOW[k]){gx.fillStyle=c;gx.fillRect(x*CW,y*CH+2,CW,CH-4)}}
+  cx.drawImage(sc,0,SY);
+  cx.save();cx.globalCompositeOperation='lighter';
+  cx.filter='blur(14px)';cx.globalAlpha=.65;cx.drawImage(gc,0,SY);
+  cx.filter='blur(4px)';cx.globalAlpha=.35;cx.drawImage(gc,0,SY);
+  cx.restore()}
+
+// ---------- header: the terminal line and live counts ----------
+function header(T){
+  cx.fillStyle=BG;cx.fillRect(0,0,W,SY);cx.textBaseline='alphabetic';
+  cx.font='600 27px '+MONO;cx.textAlign='left';cx.fillStyle='#7ee787';cx.fillText('~/art $',44,72);
+  const cmd='node the_kiss.js'.slice(0,Math.max(0,T*45|0)),x0=44+cx.measureText('~/art $ ').width;
+  cx.fillStyle='#efe9dc';cx.fillText(cmd,x0,72);
+  cx.font='21px '+MONO;cx.textAlign='right';cx.fillStyle='rgba(224,214,190,.6)';
+  cx.fillText('t '+T.toFixed(2).padStart(5,'0')+'s',W-44,72);cx.textAlign='left';
+  if(T>SIGN_AT+.2){const msg=('> '+MESSAGE).slice(0,(T-SIGN_AT-.2)*24|0);
+    cx.font='600 25px '+MONO;cx.fillStyle='#f5c451';cx.fillText(msg,44,120);return}
+  const bl=RECTS.filter((o,n)=>T-8.6>n*.03).length;
+  const ri=DOTS.filter((d,n)=>T-11.4-n*.035>.3).length;
+  cx.fillStyle='rgba(224,214,190,.72)';
+  cx.fillText(`blocks ${String(bl).padStart(2,'0')}/${RECTS.length}  rings ${String(ri).padStart(2,'0')}/${DOTS.length}  strokes ${String(STROKES).padStart(4,'0')}`,44,120)}
+
+// ---------- code panel: types the running step's real source ----------
+const SRC=document.getElementById('main').textContent;
+const KW=/^(function|const|let|for|if|return|else|continue|of)$/;
+const PAL={k:'#ff7b93',f:'#7fd1ff',n:'#f5c451',s:'#a5e07a',c:'#6b6455',i:'#e2dccd',p:'#958c78'};
+function lex(line){const out=[],re=/(\/\/.*$)|('[^']*')|(\d*\.?\d+)|([A-Za-z_]\w*)(?=\s*\()|([A-Za-z_]\w*)|(\s+)|(.)/g;let m;
+  while((m=re.exec(line)))out.push([m[0],m[1]?'c':m[2]?'s':m[3]?'n':m[4]?(KW.test(m[4])?'k':'f'):m[5]?(KW.test(m[5])?'k':'i'):'p']);
+  return out}
+STEPS.forEach(s=>{const src=s.fn.toString();s.lines=src.split('\n').map(lex);
+  s.chars=src.length;s.first=SRC.slice(0,SRC.indexOf(src)).split('\n').length});
+function panel(T){
+  cx.fillStyle='#0f0c07';cx.fillRect(0,PY,W,H-PY);cx.fillStyle='#2e2616';cx.fillRect(0,PY,W,2);
+  let si=-1;STEPS.forEach((s,i)=>{if(T>=s.at)si=i});
+  cx.font='22px '+MONO;cx.textAlign='left';cx.textBaseline='alphabetic';
+  cx.fillStyle='#efe9dc';cx.fillText('the_kiss.js',44,PY+50);
+  cx.fillStyle='#f5c451';cx.fillRect(44,PY+62,cx.measureText('the_kiss.js').width,3);
+  for(let i=0;i<STEPS.length;i++){cx.fillStyle=i<si?'#f5c451':i===si?'#ffe8a8':'#2f281a';
+    cx.fillRect(W-44-(STEPS.length-i)*30,PY+34,22,22)}
+  if(si>=0){cx.textAlign='right';cx.fillStyle='rgba(224,214,190,.6)';
+    cx.fillText(`step ${si+1}/${STEPS.length}  ${STEPS[si].fn.name}()`,W-44-STEPS.length*30-18,PY+52);cx.textAlign='left'}
+  cx.fillStyle='#211b10';cx.fillRect(0,PY+84,W,1);
+  cx.font='23px '+MONO;const cw=cx.measureText('M').width,LH=34,y0=PY+136;
+  const blink=Math.sin(T*9)>0;
+  if(si<0){if(blink){cx.fillStyle='#f5c451';cx.fillRect(104,y0-24,cw,30)}return}
+  const s=STEPS[si];let left=Math.floor((T-s.at)*s.chars/(s.len*.75)),cxp=104,cyp=y0;
+  for(let l=0;l<s.lines.length&&left>=0;l++){const y=y0+l*LH;
+    cx.textAlign='right';cx.fillStyle='#4a4232';cx.fillText(String(s.first+l),82,y);cx.textAlign='left';
+    let x=104;
+    for(const [tx,k] of s.lines[l]){if(left<=0)break;const v=tx.slice(0,left);left-=v.length;
+      cx.fillStyle=PAL[k];cx.fillText(v,x,y);x+=v.length*cw}
+    cxp=x;cyp=y;left--}
+  if(left<0||blink){cx.fillStyle='#f5c451';cx.fillRect(cxp+2,cyp-24,cw*.6,30)}}
+
+// ---------- one frame ----------
+function renderAt(t){
+  T=t;CHR.fill('');R.fill(0);G.fill(0);B.fill(0);GLOW.fill(0);
+  for(const s of STEPS)if(T>=s.at)s.fn(T-s.at);
+  paint();header(T);panel(T)}
+window.renderAt=renderAt;window.END=END;
+
+function fit(){const k=Math.min(innerWidth/W,innerHeight/H);
+  Object.assign(cv.style,{width:W*k+'px',height:H*k+'px',left:(innerWidth-W*k)/2+'px',top:(innerHeight-H*k)/2+'px'})}
+addEventListener('resize',fit);fit();
+if(q.has('t'))renderAt(+q.get('t'));
+else if(!q.has('render')){let t0=performance.now();cv.onclick=()=>t0=performance.now();
+  (function loop(){renderAt((performance.now()-t0)/1000);requestAnimationFrame(loop)})()}
+</script>
+</body></html>
