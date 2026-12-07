@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ascii-art</title>
+<style>
+  body { margin: 0; background: #070b18; color: #d8dcef; font: 16px/1.5 ui-monospace, Consolas, monospace; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px; }
+  h1 { color: #f4d35e; font-size: 28px; margin: 0 0 8px; }
+  p { color: #9aa3c7; margin: 0 0 32px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+  a.card { display: block; color: inherit; text-decoration: none; border: 1px solid #222b4a; border-radius: 10px; overflow: hidden; background: #0d1326; }
+  a.card:hover { border-color: #f4d35e; }
+  .card img { display: block; width: 100%; aspect-ratio: 9 / 16; object-fit: cover; }
+  .card span { display: block; padding: 10px 12px; }
+  footer { margin-top: 40px; font-size: 14px; }
+  footer a { color: #8fb3ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ascii-art</h1>
+  <p>Pictures drawn with nothing but text characters. One HTML file each, no images, no libraries.</p>
+  <div class="grid">
+    <a class="card" href="starry-night/"><img src="starry-night/preview.png" alt="The Starry Night in ASCII"><span>The Starry Night</span></a>
+    <a class="card" href="xmas-tree/"><img src="xmas-tree/media/poster.png" alt="ASCII Christmas tree"><span>Christmas tree</span></a>
+  </div>
+  <footer>Code: <a href="https://github.com/alpersahin13/ascii-art">github.com/alpersahin13/ascii-art</a></footer>
+</main>
+</body>
+</html>

@@ -10,7 +10,7 @@ One HTML file. Plain JavaScript and Canvas 2D. No images, no libraries, no build
   <img src="media/preview.gif" width="320" alt="An ASCII Christmas tree grows out of the snow, lights up, and snowflakes spell 2027 in the sky">
 </p>
 
-**▶ Live demo: https://alpersahin13.github.io/ascii-xmas-tree/**
+**▶ Live demo: https://alpersahin13.github.io/ascii-art/xmas-tree/**
 (full-quality video: [media/ascii-xmas-tree.mp4](media/ascii-xmas-tree.mp4))
 
 ---
@@ -20,7 +20,7 @@ One HTML file. Plain JavaScript and Canvas 2D. No images, no libraries, no build
 You don't need to touch the code. Add `year` and `msg` to the link and send it:
 
 ```
-https://alpersahin13.github.io/ascii-xmas-tree/?year=2027&msg=happy%20new%20year,%20Ada!
+https://alpersahin13.github.io/ascii-art/xmas-tree/?year=2027&msg=happy%20new%20year,%20Ada!
 ```
 
 | Parameter | What it does | Example |
@@ -36,8 +36,8 @@ Use `%20` for spaces. Click the tree to replay it.
 Download `index.html` and open it in Chrome, Edge, Firefox or Safari. That's it.
 
 ```bash
-git clone https://github.com/alpersahin13/ascii-xmas-tree.git
-cd ascii-xmas-tree
+git clone https://github.com/alpersahin13/ascii-art.git
+cd ascii-art/xmas-tree
 start index.html        # Windows  (macOS: open index.html)
 ```
 
@@ -95,7 +95,7 @@ The video in `media/` was made this way: headless Chrome captured 1080 × 1920 f
 
 Bu yılbaşı ağacında hiçbir görsel yok. Ağaç, ışıklar, süsler, hediyeler, kar ve gökyüzündeki yıl, hepsi ekrana çizilmiş harfler. Alttaki panel, o an çalışan adımın gerçek kodunu canlı yazıyor. Tek bir HTML dosyası, kütüphane yok.
 
-- **Canlı demo:** https://alpersahin13.github.io/ascii-xmas-tree/
+- **Canlı demo:** https://alpersahin13.github.io/ascii-art/xmas-tree/
 - **Kendi ağacını gönder:** linkin sonuna `?year=2027&msg=mutlu%20yıllar%20anne!` ekle ve gönder. Boşluk yerine `%20` yaz.
 - **Kendi ağacını tasarla:** `index.html` dosyasının başındaki `TIERS` (ağacın şekli), `BULB` (ışık renkleri), `GIFTS` (hediyeler) gibi değerleri değiştir. Ayrıntılar yukarıdaki "Make your own tree" tablosunda.
 

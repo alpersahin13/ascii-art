@@ -4,7 +4,7 @@ Van Gogh's *The Starry Night* (1889), painted with text characters.
 
 Every brush stroke is a character: the swirling sky, the stars, the moon, the hills, the village and the cypress. No images, no video, no libraries. It's one HTML file using plain JavaScript and Canvas 2D.
 
-**Live demo:** https://alpersahin13.github.io/ascii-starry-night/
+**Live demo:** https://alpersahin13.github.io/ascii-art/starry-night/
 
 <img src="preview.png" width="420" alt="The Starry Night drawn with ASCII characters">
 
