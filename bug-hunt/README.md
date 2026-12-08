@@ -8,16 +8,17 @@ Everything on screen is a text character: the editor, the code, the bugs, the cu
 
 <img src="preview.png" width="420" alt="ASCII bugs eating a JavaScript file while a cursor hunts them">
 
-Video (24 s, 1080×1920): [bug_hunt.mp4](bug_hunt.mp4)
+Video (24.5 s, 1080×1920): [bug_hunt.mp4](bug_hunt.mp4)
 
 ## What happens
 
 1. `cart.js` opens in an editor. The status bar says **PASS 12/12**.
-2. Five bugs crack out of `{` braces. Every character they walk over turns into garbage, and the tests start failing.
+2. Five bugs crack out of `{` braces, each a different species with its own walk: a beetle, a stop-and-go ant, a spider that drops in on a thread, a buzzing fly and a centipede. Every character they walk over turns into garbage, and the tests start failing.
 3. A cursor comes in and hunts them. It moves like a hand on a mouse: it overshoots, it trembles a little, and once it misses ("missed by one").
 4. Each squashed bug gives back the code it ate, in a green wave from the splat, and says what it was: `typo`, `off-by-one`, `undefined is not a function`, `NaN !== NaN`.
-5. Fixing the race condition hands you two new bugs. One of them is a heisenbug: it fades out whenever the cursor looks at it.
-6. All tests pass. Ship it. Then one more bug crawls out.
+5. Fixing the race condition (the centipede) splits it in two: two new bugs. One half is a deadlock that keeps getting stuck, the other a heisenbug that fades out whenever the cursor looks at it.
+6. The cursor clicks **run tests**: 12/12, a green wave, "ship it." Then a ladybug crawls out.
+7. The cursor misses it. Misses again. So it clicks once more and the ladybug turns green: *it's not a bug, it's a feature.* Commit, and the cursor leaves.
 
 ## How it works
 
@@ -32,6 +33,7 @@ The hunt is simulated once when the page loads, 120 steps a second, and every fr
 | `squash()` | The bug pops, and the characters it ate grow back in a wave. |
 | `split()` | ...except the race condition, which splits into two new bugs. |
 | `ship()` | Every test passes and a green wave rolls through the file. |
+| `feature()` | Can't catch it? Then it was never a bug. |
 
 ## Run it
 
@@ -43,7 +45,7 @@ The hunt is simulated once when the page loads, 120 steps a second, and every fr
 
 Gerçekçi bir kod dosyasındaki `{` parantezlerinden böcekler çıkıyor ve kodu yemeye başlıyor. Fare imleci onları tek tek avlıyor. Editör, kod, böcekler, imleç ve patlamalar dahil ekrandaki her şey bir metin karakteri. Tek bir HTML dosyası, kütüphane yok.
 
-Yakalanan her böcek yediği kodu geri veriyor ve ne olduğunu söylüyor: typo, off-by-one, NaN... Race condition düzeltilince iki yeni böcek çıkıyor. Biri heisenbug: imleç ona bakınca kayboluyor. En sonda tüm testler geçiyor, ama bir böcek daha geliyor: "it works on my machine".
+Yakalanan her böcek yediği kodu geri veriyor ve ne olduğunu söylüyor: typo, off-by-one, NaN... Race condition düzeltilince iki yeni böcek çıkıyor. Biri heisenbug: imleç ona bakınca kayboluyor. Her böcek farklı bir tür ve farklı yürüyor: böcek, dur-kalk yürüyen karınca, iple inen örümcek, vızıldayan sinek ve ikiye bölünen kırkayak. Sonda testler geçiyor, ama bir uğur böceği çıkıyor. İmleç iki kez ıskalıyor, sonra pes edip onu "feature" ilan ediyor: "it's not a bug, it's a feature."
 
 `index.html` dosyasını tarayıcıda açman yeterli. Tıklayınca baştan başlar.
 

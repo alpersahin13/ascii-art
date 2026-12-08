@@ -7,6 +7,10 @@
   A mouse cursor hunts them down one by one. Every bug it squashes gives back the code
   it ate. Everything on screen is a text character. No images, no libraries. Canvas 2D.
 
+  Six species, each with its own walk: a beetle, a stop-and-go ant, a spider that drops
+  in on a thread, a buzzing fly, a centipede that splits in two when you fix it, and one
+  ladybug the cursor never manages to catch. So it becomes a feature.
+
   Run:    open this file in Chrome, Edge or Safari. Click to replay.
   Freeze: add ?t=12 to the URL to stop at second 12.
   Record: ?render turns the clock off; call renderAt(seconds) yourself.
@@ -74,8 +78,8 @@ const W=1080,H=1920,CW=12,CH=20,COLS=90,ROWS=56;
 const SY=150,SH=ROWS*CH,PY=SY+SH;           // header | editor | code panel
 const MONO="'JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace";
 const TOP=4,CODE=7,BG='#0b0d12';             // first code row, first code column
-const CURSOR_IN=6.3,SIGN_AT=19.2,BUSTED=22,END=24;
-const MESSAGE='> 12/12 tests passed. ship it.',MESSAGE2='> ...it works on my machine.';
+const CURSOR_IN=6.3,END=24.5;
+const FEATURE="it's not a bug. it's a feature.";
 
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
 const sc=document.createElement('canvas'),gc=document.createElement('canvas'),wc=document.createElement('canvas');
@@ -91,6 +95,9 @@ let T=0;                                     // the clock, in seconds
 // ---------- the character grid ----------
 const N=COLS*ROWS,CHR=new Array(N),R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N);
 const GLOW=new Uint8Array(N);
+const MASK=new Uint8Array(N);                 // cells a bug is standing on
+function mark(x,y,ch,c,k=1,glow=0){tint(x,y,ch,c,k,glow);x=Math.round(x);y=Math.round(y);
+  if(x>=0&&y>=0&&x<COLS&&y<ROWS)MASK[y*COLS+x]=1}
 function put(x,y,ch,r,g,b,glow=0){x=Math.round(x);y=Math.round(y);
   if(x<0||y<0||x>=COLS||y>=ROWS)return;const k=y*COLS+x;
   CHR[k]=ch;R[k]=r;G[k]=g;B[k]=b;GLOW[k]=glow?1:0}
@@ -101,7 +108,7 @@ function text(x,y,s,c,k=1,glow=0){for(let i=0;i<s.length;i++)if(s[i]!==' ')tint(
 const INK={k:[.78,.47,.86],s:[.6,.76,.45],n:[.86,.6,.38],f:[.4,.66,.94],i:[.74,.77,.82],p:[.5,.53,.6]};
 const FRAME=[.3,.33,.4],GUTTER=[.32,.35,.42],DIM=[.5,.53,.6],BRIGHT=[1.05,1.08,1.12];
 const BAD=[1.15,.25,.25],FIX=[.5,1.3,.62],PASS=[.45,1.15,.55],FAIL=[1.2,.32,.3];
-const BODY=[1.35,.42,.22],LEGS=[.85,.3,.18],SHY=[.8,.5,1.35],HAND=[1.4,1.4,1.45],SPLAT=[1.3,.7,.25];
+const SHY=[.8,.5,1.35],HAND=[1.4,1.4,1.45],SPLAT=[1.3,.7,.25],GOOD=[.3,.85,.4];
 const GL='#%&?!$0~';
 
 // ---------- the file: tokens get their colours once ----------
@@ -112,19 +119,42 @@ const FCOL=FILE.map(line=>{const c=[],re=/('[^']*'|`[^`]*`)|(\d+)|([A-Za-z_$]\w*
     for(let i=0;i<m[0].length;i++)c.push(k)}return c});
 const BRACES=[];FILE.forEach((l,i)=>{for(let j=0;j<l.length;j++)if(l[j]==='{')BRACES.push([i,j])});
 
+// ---------- the species: every bug moves and looks different ----------
+// frames face right; the middle row is the body. Two frames make the legs walk.
+const SPECIES={
+  beetle:   {speed:7, turn:1.8,pace:()=>1,body:[1.35,.42,.22],legs:[.85,.3,.18],
+             frames:[[' \\ / ','-(@)-',' / \\ '],[' \\ / ','\\(@)/',' | | ']]},
+  ant:      {speed:8, turn:2.6,pace:t=>Math.sin(t*5)>-.4?1.4:.08,flip:1,body:[1.3,.3,.24],legs:[.8,.24,.2],
+             frames:[['  \\|/ ','(O)o@"','  /|\\ '],['  /|\\ ','(O)o@"','  \\|/ ']]},
+  spider:   {speed:6, turn:1.2,pace:()=>1,drop:1,body:[.95,.88,1.15],legs:[.58,.55,.74],
+             frames:[['\\\\   //','=(o_o)=','//   \\\\'],[' \\\\ // ','=(o_o)=',' // \\\\ ']]},
+  fly:      {speed:10,turn:9,  pace:()=>1,trail:9,flap:30,body:[.4,1.1,1],legs:[.6,.75,.85],
+             frames:[[' \\ / ',' (:) ','  "  '],[' / \\ ',' (:) ','  "  ']]},
+  centipede:{speed:5, turn:1.3,pace:()=>1,segs:10,body:[1.3,.85,.25],legs:[.85,.5,.18]},
+  ladybug:  {speed:8, turn:1.6,pace:()=>1,flip:1,body:[1.35,.24,.22],legs:[.6,.3,.3],
+             frames:[[" ' '  ",'(:|:)@'," , ,  "],["  ' ' ",'(:|:)@',"  , , "]]}};
+const MIR={'/':'\\','\\':'/','(':')',')':'(','<':'>','>':'<'};
+const flip=row=>[...row].reverse().map(c=>MIR[c]||c).join('');
+
 // ---------- the cast ----------
 const CAST=[
-  {name:'typo',      at:2.5,nest:.08,fix:'fixed: lenght -> length'},
-  {name:'off-by-one',at:2.9,nest:.38,fix:'fixed: i <= n -> i < n'},
-  {name:'undefined', at:3.3,nest:.62,fix:'fixed: undefined is not a function'},
-  {name:'NaN',       at:3.7,nest:.22,fix:'fixed: NaN !== NaN'},
-  {name:'race',      at:4.2,nest:.5, fix:'fixed: race condition',big:1},
-  {name:'deadlock',  at:-1,          fix:'fixed: deadlock'},
-  {name:'heisenbug', at:-1,          fix:'fixed: heisenbug (probably)',shy:1},
-  {name:'sneaky',    at:20.8,nest:.99,fix:''}];
-CAST.forEach((b,i)=>{b.id=i;b.calm=Infinity});
-const PLAN=[[7.3,0],[8.3,1,'miss'],[9.4,1],[10.5,2],[11.6,3],[12.9,4,'split'],[14.4,5],[15.8,6]];
-const BUGS=[],POP=[],CLICKS=[],DAMAGE=[],DMG=new Map(),EATEN=new Set();
+  {name:'typo',      at:2.5,nest:.08,sp:'beetle',   fix:'fixed: lenght -> length'},
+  {name:'off-by-one',at:2.9,nest:.38,sp:'ant',      fix:'fixed: i <= n -> i < n'},
+  {name:'undefined', at:3.3,nest:.62,sp:'spider',   fix:'fixed: undefined is not a function'},
+  {name:'NaN',       at:3.7,nest:.22,sp:'fly',      fix:'fixed: NaN !== NaN'},
+  {name:'race',      at:4.2,nest:.5, sp:'centipede',fix:'fixed: race condition'},
+  {name:'deadlock',  at:-1,          sp:'centipede',fix:'fixed: deadlock',
+   pace:t=>Math.sin(t*3.2)>.1?1:0,segs:5},           // keeps getting stuck
+  {name:'heisenbug', at:-1,          sp:'centipede',fix:'fixed: heisenbug (probably)',shy:1,segs:5},
+  {name:'sneaky',    at:17.2,nest:.99,sp:'ladybug', fix:''}];
+CAST.forEach((b,i)=>{b.id=i;b.calm=Infinity;b.dir=1;
+  b.sp={...SPECIES[b.sp],...(b.pace&&{pace:b.pace}),...(b.segs&&{segs:b.segs})}});
+// [when, who, what]. A click waits until the cursor is really on its target.
+const SPOT={run:[62,2,40],branch:[81,2,13]};         // buttons in the title bar
+const PLAN=[[7.3,0],[8.3,1,'miss','missed by one'],[9.4,1],[10.5,2],[11.6,3],[12.9,4,'split'],
+  [14.4,5],[15.8,6],[16.2,'run'],[18.3,7,'miss','missed.'],[19.3,7,'miss','missed again.'],
+  [20.4,7,'feature'],[21.6,'branch']];
+const BUGS=[],POP=[],CLICKS=[],DAMAGE=[],DMG=new Map(),EATEN=new Set(),MARK={};
 const cur={x:97,y:58,vx:0,vy:0,on:0};
 let NEXT=0;
 
@@ -139,20 +169,30 @@ function glyph(l,i){                         // what one character of the file l
   if(ds){for(const d of ds)if(T>=d.from&&T<d.to)return [GL[(hash(i,l)*8+T*9|0)&7],BAD,0];
     for(const d of ds)if(T>=d.to&&T<d.to+.6)return [ch,FIX,1]}
   return [ch,INK[FCOL[l][i]],0]}
+const target=n=>typeof n==='string'?{x:SPOT[n][0],y:SPOT[n][1],alive:1}:CAST[n];
 function aim(){                              // where the hand wants to go
   const p=PLAN[NEXT];
-  if(p){const b=CAST[p[1]];return [b.x,b.y,60]}
-  const s=CAST[7];
-  return T<BUSTED+.3||!s.alive?[46,27,9]:[s.x,s.y,5]}
-const near=b=>cur.on&&Math.hypot(b.x-cur.x,(b.y-cur.y)/.6)<1.2;
-function click(b,kind){
+  if(!p)return [104,22,22];                  // done: it leaves
+  if(typeof p[1]==='string')return SPOT[p[1]];
+  const b=CAST[p[1]];
+  return b.alive?[b.x,b.y,60]:[48,30,18]}
+const near=b=>cur.on&&b.alive&&Math.hypot(b.x-cur.x,(b.y-cur.y)/.6)<1.2;
+function track(b){                           // facing, and the trail some species leave
+  const s=b.sp,c=Math.cos(b.a);if(Math.abs(c)>.35)b.dir=c<0?-1:1;
+  if(!s.segs&&!s.trail)return;
+  const P=b.path||(b.path=[]),x=Math.round(b.x),y=Math.round(b.y),p=P[P.length-1];
+  if(!p||p[0]!==x||p[1]!==y){P.push([x,y]);if(P.length>(s.segs||s.trail))P.shift()}}
+function click(n,kind,say){
   CLICKS.push({x:cur.x,y:cur.y,t:T});
+  if(typeof n==='string')return void(MARK[n]=T);
+  const b=CAST[n];
   if(kind==='miss'){                         // it hops away at the last moment
-    b.x+=b.x<47?2.5:-2.5;
-    POP.push({x:cur.x,y:cur.y,t:T,say:'missed by one',meh:1});return}
+    b.x+=(b.x<47?1:-1)*(b.id===7?5:2.5);
+    POP.push({x:cur.x,y:cur.y,t:T,say,meh:1});return}
+  if(kind==='feature'){MARK.feature=T;return feature(b)}
   squash(b);if(kind==='split')split(b)}
 
-// ---------- the seven steps (the code panel shows these) ----------
+// ---------- the eight steps (the code panel shows these) ----------
 function editor(t){
   // the file opens: each line slides in, coloured by its tokens
   FILE.forEach((line,l)=>{
@@ -169,24 +209,28 @@ function editor(t){
 function hatch(b){
   // a brace in the code cracks open and a bug climbs out
   const [l,i]=BRACES[Math.floor(b.nest*(BRACES.length-1))];
-  Object.assign(b,{x:CODE+i,y:TOP+l,alive:1,born:T});
+  Object.assign(b,{x:CODE+i,y:TOP+l,x0:CODE+i,alive:1,born:T});
+  if(b.sp.drop){b.y1=b.y;b.y=5}  // spiders drop in on a thread
   b.a=hash(b.id,1)*6.28;
-  b.v=(b.big?5:7)+hash(b.id,2)*4;      // cells per second
+  b.v=b.sp.speed+hash(b.id,2)*4;     // cells per second
   BUGS.push(b);
   bite(l,i,b);                       // the brace: first meal
 }
 function crawl(b,dt){
   // wander, bounce off the frame, panic near the cursor, eat
-  b.a+=(Math.sin(T*1.3+b.id*7)+Math.sin(T*2.9+b.id))*1.8*dt;
-  let v=b.v*(T<b.born+.6?.3:1);
+  const s=b.sp,age=T-b.born;
+  if(s.drop&&age<1)return void(b.y=5+(b.y1-5)*ease(age));
+  b.a+=(Math.sin(T*1.3+b.id*7)+Math.sin(T*2.9+b.id))*s.turn*dt;
+  let v=b.v*(age<.6?.3:1)*s.pace(T+b.id);
   const dx=b.x-cur.x,dy=(b.y-cur.y)/.6,d=Math.hypot(dx,dy);
-  if(cur.on&&d<13&&T<b.calm){b.a=Math.atan2(dy,dx);v*=2}
+  if(cur.on&&d<13&&T<b.calm&&!b.good){b.a=Math.atan2(dy,dx);v*=2}
   if(T>b.calm)v*=.12;                  // cornered, it freezes
   b.x+=Math.cos(b.a)*v*dt;b.y+=Math.sin(b.a)*v*dt*.6;
   if(b.x<9||b.x>85){b.a=Math.PI-b.a;b.x=b.x<9?9:85}
   if(b.y<5||b.y>50){b.a=-b.a;b.y=b.y<5?5:50}
+  track(b);
   const l=Math.round(b.y)-TOP,i=Math.round(b.x)-CODE;
-  if(hash(i,l*7)<.6)bite(l,i,b);
+  if(!b.good&&hash(i,l*7)<.6)bite(l,i,b);
 }
 function chase(dt){
   // a hand on a mouse: a spring that overshoots, and a tremor
@@ -208,16 +252,18 @@ function squash(b){
 }
 function split(b){
   // ...but fixing a race condition can hand you two new bugs
-  [5,6].forEach((n,s)=>{
-    Object.assign(CAST[n],{x:b.x,y:b.y,alive:1,born:T-.6});
-    Object.assign(CAST[n],{a:s?-.3:Math.PI+.3,v:8+s*2});
-    BUGS.push(CAST[n]);
+  const P=b.path,h=P.length>>1;
+  [P.slice(h),P.slice(0,h).reverse()].forEach((part,s)=>{
+    const n=CAST[5+s],[x,y]=part[part.length-1];
+    Object.assign(n,{x,y,path:part,alive:1,born:T-.6});
+    n.a=b.a+s*Math.PI;n.v=8+s*2;     // the halves run apart
+    BUGS.push(n);
   });
   POP.push({x:b.x,y:b.y+3,t:T+.5,say:'+2 new bugs',bad:1});
 }
 function ship(t){
   // every test passes: a green wave rolls through the file
-  const wave=t*60-10;
+  const wave=t*75-10;
   for(let y=TOP;y<TOP+FILE.length;y++)for(let x=CODE;x<88;x++){
     const d=wave-(x-CODE)-(y-TOP)*1.6,k=y*COLS+x;
     if(!CHR[k]||d<0||d>12)continue;
@@ -226,62 +272,104 @@ function ship(t){
     GLOW[k]=g>.6?1:0;
   }
 }
-const STEPS=[[editor,.3],[hatch,2.5],[crawl,4.4],[chase,6.3],[squash,7.3],[split,12.9],[ship,16.8]]
-  .map(([fn,at],i,a)=>({fn,at,len:(a[i+1]?a[i+1][1]:SIGN_AT)-at}));
+function feature(b){
+  // can't catch it? then it was never a bug.
+  b.good=1;b.name='feature';b.v=5;b.calm=Infinity;
+  for(const d of DAMAGE)if(d.by===b&&d.to>T){
+    d.to=T+.2;EATEN.delete(d.l+','+d.i);
+  }
+  POP.push({x:b.x,y:b.y,t:T,say:FEATURE,good:1});
+}
 
 // ---------- run the hunt once, 120 steps a second, and keep every frame ----------
 const FRAMES=[];
-{const dt=1/120,calm=()=>{const p=PLAN[NEXT];if(p)CAST[p[1]].calm=p[0]-.45};
+{const dt=1/120,calm=()=>{const p=PLAN[NEXT];if(p&&typeof p[1]==='number')CAST[p[1]].calm=p[0]-.45};
   calm();
   for(let f=0;f<=END*120;f++){T=f*dt;
     for(const b of CAST)if(b.at>=0&&!b.born&&T>=b.at)hatch(b);
-    while(PLAN[NEXT]&&T>=PLAN[NEXT][0]&&near(CAST[PLAN[NEXT][1]])){const [,n,kind]=PLAN[NEXT++];click(CAST[n],kind);calm()}
+    while(PLAN[NEXT]&&T>=PLAN[NEXT][0]&&near(target(PLAN[NEXT][1]))){const [,n,kind,say]=PLAN[NEXT++];click(n,kind,say);calm()}
     if(T>=CURSOR_IN){cur.on=1;chase(dt)}
     for(const b of BUGS)if(b.alive)crawl(b,dt);
-    if(f%2===0)FRAMES.push({cx:cur.x,cy:cur.y,on:cur.on,bugs:BUGS.filter(b=>b.alive).map(b=>[b,b.x,b.y])})}}
+    if(f%2===0)FRAMES.push({cx:cur.x,cy:cur.y,on:cur.on,
+      bugs:BUGS.filter(b=>b.alive).map(b=>[b,b.x,b.y,b.dir,b.path?b.path.slice():null,b.good||0])})}}
+const STEPS=[[editor,.3],[hatch,2.5],[crawl,4.4],[chase,6.3],[squash,7.3],[split,12.9],[ship,MARK.run],[feature,MARK.feature]]
+  .map(([fn,at],i,a)=>({fn,at,len:(a[i+1]?a[i+1][1]:END-.8)-at}));
 
 // ---------- drawing the actors ----------
-const BUG=[[' \\ / ','-(@)-',' / \\ '],[' \\ / ','\\(@)/',' | | ']];
-const BIG=[['\\ \\ / /','-(@@@)-','/ / \\ \\'],['\\ \\ / /','=(@@@)=','| | | |']];
 const ARROW=['|\\','| \\','|  \\','|   \\','|    \\',"|  .--'",'|/\\ \\','   \\ \\',"    '-'"];
 function failing(t){let n=0;for(const d of DAMAGE)if(t>=d.from&&t<d.to)n++;return Math.min(10,Math.ceil(n/5))}
+const hot=(t,a)=>t>=a&&t<a+.35;
 function chrome(t){
   const k=ease(clamp(t/.3));if(!k)return;
   text(1,1,'+'+'-'.repeat(86)+'+',FRAME,k);text(1,3,'+'+'-'.repeat(86)+'+',FRAME,k);
   text(1,52,'+'+'-'.repeat(86)+'+',FRAME,k);text(1,54,'+'+'-'.repeat(86)+'+',FRAME,k);
   for(const y of [2,...Array.from({length:48},(_,i)=>4+i),53]){tint(1,y,'|',FRAME,k);tint(88,y,'|',FRAME,k)}
   tint(3,2,'o',[1.2,.4,.35],k);tint(5,2,'o',[1.2,.95,.35],k);tint(7,2,'o',[.45,1.1,.45],k);
-  text(11,2,'cart.js',BRIGHT,k);text(19,2,'- ~/shop/src',DIM,k);text(78,2,'[main*]',DIM,k)}
+  text(11,2,'cart.js',BRIGHT,k);text(19,2,'- ~/shop/src',DIM,k);
+  const run=hot(t,MARK.run),done=t>=MARK.branch;
+  text(56,2,'[ run tests ]',run?PASS:DIM,k,run);
+  text(78,2,done?'[main] ':'[main*]',done?PASS:DIM,k,hot(t,MARK.branch))}
 function status(t,F){
   const bad=failing(t),ok=12-bad,lx=Math.max(1,Math.round(F.cx)-CODE+1),ly=Math.max(1,Math.round(F.cy)-TOP+1);
-  const tag=bad?' FAIL ':' PASS ',c=bad?FAIL:PASS,glow=t>16.8&&t<19.5&&!bad;
+  const n=F.bugs.filter(e=>!e[5]).length,feat=F.bugs.length-n;
+  const tag=bad?' FAIL ':' PASS ',c=bad?FAIL:PASS;
+  const glow=!bad&&(t>MARK.run&&t<MARK.run+2.4||t>MARK.feature&&t<MARK.feature+2);
   text(3,53,tag,c,1,glow);
   text(10,53,`tests ${String(ok).padStart(2)}/12`,c,1,glow);
-  text(27,53,`bugs ${F.bugs.length}`,F.bugs.length?FAIL:DIM);
-  text(40,53,`Ln ${ly}, Col ${lx}`,DIM);text(64,53,'UTF-8  JavaScript',DIM)}
+  text(27,53,`bugs ${n}`,n?FAIL:DIM);
+  text(40,53,`Ln ${ly}, Col ${lx}`,DIM);
+  text(64,53,feat?'features 1':'UTF-8  JavaScript',feat?FIX:DIM,1,feat&&hot(t,MARK.feature+.3))}
+function sprite(rows,x,y,body,legs,k){
+  const w=rows[0].length,x0=Math.round(x)-(w>>1),y0=Math.round(y)-1;
+  rows.forEach((row,r)=>{const a=row.search(/\S/),e=row.trimEnd().length,p=r===1?1:0;
+    if(a>=0)for(let j=a-p;j<e+p;j++)put(x0+j,y0+r,' ',0,0,0)});
+  rows.forEach((row,r)=>{for(let j=0;j<w;j++){const ch=row[j];if(!ch||ch===' ')continue;
+    const isB='()@oO:'.includes(ch);
+    mark(x0+j,y0+r,ch,isB?body:legs,k,isB)}})}
+function centipede(P,body,legs,k){
+  const n=P.length,w=T*14|0;
+  for(const [x,y] of P){put(x-1,y,' ',0,0,0);put(x+1,y,' ',0,0,0)}   // clear a lane
+  for(let i=1;i<n;i++){const [x,y]=P[n-1-i],a=(i+w)&1;
+    const [px,py]=P[n-i],[nx,ny]=P[Math.max(0,n-2-i)];     // the neighbours set the heading
+    if(Math.abs(px-nx)*CW>=Math.abs(py-ny)*CH){mark(x,y-1,a?'\\':'/',legs,k);mark(x,y+1,a?'/':'\\',legs,k)}
+    else{mark(x-1,y,a?'-':'=',legs,k);mark(x+1,y,a?'=':'-',legs,k)}}
+  for(let i=n-1;i>=0;i--){const [x,y]=P[n-1-i];mark(x,y,i?i===n-1?'o':'O':'@',body,k,1)}}
 function bugs(F){
-  for(const [b,x,y] of F.bugs){
-    const S=b.big?BIG:BUG,f=S[(T*11+b.id*3|0)&1],w=f[0].length;
+  for(const [b,x,y,dir,P,good] of F.bugs){
+    const s=b.sp,age=T-b.born;
     let k=1;
     if(b.shy)k=clamp((Math.hypot(x-F.cx,(y-F.cy)/.6)-3)/9);   // vanishes when watched
     if(k<.12)continue;
-    f.forEach((row,r)=>{for(let j=0;j<w;j++){const ch=row[j];if(ch===' ')continue;
-      const body='(@)'.includes(ch)&&r===1;
-      const eye=b.id===7&&ch==='@'&&Math.sin(T*3)>.9?'-':ch;
-      tint(Math.round(x)-(w>>1)+j,Math.round(y)-1+r,eye,body?(b.shy?SHY:BODY):LEGS,k,body)}});
+    const body=good?FIX:b.shy?SHY:s.body,legs=good?GOOD:s.legs;
+    if(s.drop&&age<1.25){                                       // the thread
+      const end=age<1?Math.round(y)-2:Math.round(5+(b.y1-7)*(1-(age-1)/.25));
+      for(let r=4;r<=end;r++)tint(b.x0,r,'|',[.55,.55,.68],.9)}
+    if(s.segs&&P){centipede(P,body,legs,k);continue}
+    if(s.trail&&P)for(let i=2;i<P.length;i++)if(i%2===0)
+      tint(P[P.length-1-i][0],P[P.length-1-i][1],'.',s.legs,k*(1-i/P.length)*.8);
+    let f=s.frames[(T*(s.flap||11)+b.id*3|0)&1];
+    if(s.flip&&dir<0)f=f.map(flip);
+    sprite(f,x,y,body,legs,k);
+    if(!good)continue;
+    const q=T*3+b.id,sx=Math.round(x+Math.cos(q)*5),sy=Math.round(y+1+Math.sin(q)*1.5);
+    if(!MASK[sy*COLS+sx])tint(sx,sy,'*',FIX,.5+.5*Math.sin(T*7),1);
+    if(T>MARK.feature+3){const tx=Math.round(x)-3,ty=Math.round(y)-2;      // its new name tag
+      for(let i=-1;i<8;i++)put(tx+i,ty,' ',0,0,0);text(tx,ty,'feature',FIX,.85)}
   }}
 function pops(t){
   for(const c of CLICKS){const a=t-c.t;if(a<0||a>.35)continue;     // click ripple
     const r=1+a*16;for(let s=0;s<24;s++){const q=s/24*6.283;
       tint(c.x+Math.cos(q)*r,c.y+Math.sin(q)*r*.6,a<.15?'o':'.',HAND,1-a/.35,1)}}
-  for(const p of POP){const a=t-p.t;if(a<0||a>2)continue;
-    if(!p.meh&&!p.bad&&a<.7)for(let s=0;s<14;s++){               // splat
+  for(const p of POP){const a=t-p.t,dur=p.good?3.4:p.meh?1.3:2;if(a<0||a>dur)continue;
+    const kill=!p.meh&&!p.bad;
+    if(kill&&a<.7)for(let s=0;s<14;s++){                            // splat / confetti
       const q=s/14*6.283+hash(s,p.t*9)*.5,d=a*(10+hash(s,3)*12);
-      tint(p.x+Math.cos(q)*d,p.y+Math.sin(q)*d*.6,a<.2?'*':a<.45?'+':'.',SPLAT,1-a/.7,1)}
-    if(!p.meh&&!p.bad&&a<1)text(Math.round(p.x)-1,Math.round(p.y),'x_x',LEGS,1-a);
-    const s=p.say.slice(0,a*45|0),fade=a>1.6?1-(a-1.6)/.4:1;
+      tint(p.x+Math.cos(q)*d,p.y+Math.sin(q)*d*.6,a<.2?'*':a<.45?'+':'.',p.good?FIX:SPLAT,1-a/.7,1)}
+    if(kill&&!p.good&&a<1)text(Math.round(p.x)-1,Math.round(p.y),'x_x',[.85,.3,.18],1-a);
+    if(!p.say)continue;
+    const s=p.say.slice(0,a*45|0),fade=a>dur-.4?(dur-a)/.4:1;
     const x=Math.max(8,Math.min(87-p.say.length,Math.round(p.x-p.say.length/2)));
-    const ly=Math.round(p.y-2-a*1.5);
+    const ly=Math.round(p.y-2-Math.min(a,2)*1.5-(p.good?2:0));
     for(let i=-1;i<=s.length;i++)put(x+i,ly,' ',0,0,0);
     text(x,ly,s,p.meh?[1.2,1,.5]:p.bad?FAIL:FIX,fade,1)}}
 function hand(F){
@@ -290,7 +378,7 @@ function hand(F){
   ARROW.forEach((row,r)=>{const y=Math.round(F.cy)+r+(press?1:0),x0=Math.round(F.cx);
     const a=row.search(/\S/),b=row.trimEnd().length;    // the hollow inside gets cleared
     for(let j=a;j<b;j++){const ch=row[j];
-      if(ch!==' ')tint(x0+j,y,ch,HAND,press?.8:1,1);else put(x0+j,y,' ',0,0,0)}})}
+      if(ch!==' ')tint(x0+j,y,ch,HAND,press?.8:1,1);else if(!MASK[y*COLS+x0+j])put(x0+j,y,' ',0,0,0)}})}
 
 // ---------- painting ----------
 const css=(r,g,b)=>`rgb(${Math.min(255,r*230)|0},${Math.min(255,g*230)|0},${Math.min(255,b*230)|0})`;
@@ -312,6 +400,10 @@ function paint(){
   cx.restore()}
 
 // ---------- header: the terminal line and live counts ----------
+const SAY=[[MARK.run+.3,'> 12/12 tests passed. ship it.','#7ee787'],
+  [CAST[7].at+.5,'> ...wait.','#ff8a80'],
+  [MARK.feature+.4,'> 12/12 passed. 0 bugs. 1 feature.','#7ee787'],
+  [MARK.branch+.2,'> git commit -m "new feature"','#7ee787']];
 function header(T,F){
   cx.fillStyle=BG;cx.fillRect(0,0,W,SY);cx.textBaseline='alphabetic';
   cx.font='600 27px '+MONO;cx.textAlign='left';cx.fillStyle='#7ee787';cx.fillText('~/art $',44,72);
@@ -319,17 +411,17 @@ function header(T,F){
   cx.fillStyle='#e8ebf2';cx.fillText(cmd,x0,72);
   cx.font='21px '+MONO;cx.textAlign='right';cx.fillStyle='rgba(200,208,224,.6)';
   cx.fillText('t '+T.toFixed(2).padStart(5,'0')+'s',W-44,72);cx.textAlign='left';
-  if(T>SIGN_AT){const late=T>BUSTED,m=late?MESSAGE2:MESSAGE,a=T-(late?BUSTED:SIGN_AT);
-    cx.font='600 25px '+MONO;cx.fillStyle=late?'#ff8a80':'#7ee787';cx.fillText(m.slice(0,a*26|0),44,120);return}
-  const fixed=POP.filter(p=>p.t<=T&&!p.meh&&!p.bad).length,ok=12-failing(T);
+  let m=null;for(const s of SAY)if(T>=s[0])m=s;
+  if(m){cx.font='600 25px '+MONO;cx.fillStyle=m[2];cx.fillText(m[1].slice(0,(T-m[0])*30|0),44,120);return}
+  const n=F.bugs.length,fixed=POP.filter(p=>p.t<=T&&!p.meh&&!p.bad).length,ok=12-failing(T);
   cx.fillStyle='rgba(200,208,224,.72)';
-  cx.fillText(`bugs in the code ${String(F.bugs.length).padStart(2,'0')}   fixed ${fixed}   tests ${String(ok).padStart(2,'0')}/12`,44,120)}
+  cx.fillText(`bugs in the code ${String(n).padStart(2,'0')}   fixed ${fixed}   tests ${String(ok).padStart(2,'0')}/12`,44,120)}
 
 // ---------- code panel: types the running step's real source ----------
 const SRC=document.getElementById('main').textContent;
 const KW=/^(function|const|let|for|if|return|else|continue|of)$/;
 const PAL={k:'#ff7b93',f:'#7fd1ff',n:'#f5c451',s:'#a5e07a',c:'#5f6b80',i:'#d6dbe6',p:'#8a93a6'};
-function lex(line){const out=[],re=/(\/\/.*$)|('[^']*')|(\d*\.?\d+)|([A-Za-z_]\w*)(?=\s*\()|([A-Za-z_]\w*)|(\s+)|(.)/g;let m;
+function lex(line){const out=[],re=/(\/\/.*$)|('[^']*'|"[^"]*")|(\d*\.?\d+)|([A-Za-z_]\w*)(?=\s*\()|([A-Za-z_]\w*)|(\s+)|(.)/g;let m;
   while((m=re.exec(line)))out.push([m[0],m[1]?'c':m[2]?'s':m[3]?'n':m[4]?(KW.test(m[4])?'k':'f'):m[5]?(KW.test(m[5])?'k':'i'):'p']);
   return out}
 STEPS.forEach(s=>{const src=s.fn.toString();s.lines=src.split('\n').map(lex);
@@ -359,14 +451,15 @@ function panel(T){
 
 // ---------- one frame ----------
 function renderAt(t){
-  T=t;CHR.fill('');R.fill(0);G.fill(0);B.fill(0);GLOW.fill(0);
+  T=t;CHR.fill('');R.fill(0);G.fill(0);B.fill(0);GLOW.fill(0);MASK.fill(0);
   const F=FRAMES[Math.max(0,Math.min(FRAMES.length-1,Math.round(t*60)))];
   chrome(t);status(t,F);
   if(t>=.3)editor(t-.3);
-  if(t>=16.8)ship(t-16.8);
+  if(t>=MARK.run)ship(t-MARK.run);
+  if(t>=MARK.branch)ship(t-MARK.branch);         // committed: one more wave
   bugs(F);pops(t);hand(F);
   paint();header(T,F);panel(T)}
-window.renderAt=renderAt;window.END=END;
+window.renderAt=renderAt;window.END=END;window.MARK=MARK;
 
 function fit(){const k=Math.min(innerWidth/W,innerHeight/H);
   Object.assign(cv.style,{width:W*k+'px',height:H*k+'px',left:(innerWidth-W*k)/2+'px',top:(innerHeight-H*k)/2+'px'})}
