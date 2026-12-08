@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bug_hunt.js</title>
+<!--
+  bug_hunt.js - bugs hatch out of the braces of a real-looking file and eat the code.
+  A mouse cursor hunts them down one by one. Every bug it squashes gives back the code
+  it ate. Everything on screen is a text character. No images, no libraries. Canvas 2D.
+
+  Run:    open this file in Chrome, Edge or Safari. Click to replay.
+  Freeze: add ?t=12 to the URL to stop at second 12.
+  Record: ?render turns the clock off; call renderAt(seconds) yourself.
+
+  The hunt is simulated once at load (120 steps a second), so every run is identical.
+  The code panel at the bottom types out the real source of the step that is running.
+-->
+<style>
+html,body{margin:0;height:100%;background:#0b0d12;overflow:hidden}
+canvas{position:absolute;cursor:pointer}
+</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script type="text/plain" id="file">
+import { db } from './db.js';
+import { price, tax } from './money.js';
+import { log } from './log.js';
+
+const COUPONS = { SPRING10: { amount: 10, until: 1767225600000 } };
+const MAX_ITEMS = 50;
+
+export async function checkout(user, items) {
+  if (!user || !items.length) return null;
+  if (items.length > MAX_ITEMS) throw new Error('cart too big');
+
+  const cart = await db.carts.find(user.id);
+  let total = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const p = price(item.sku, user.region);
+    if (item.qty > item.stock) {
+      throw new Error('out of stock: ' + item.sku);
+    }
+    total += p * item.qty;
+  }
+
+  total = Math.round((total + tax(total)) * 100) / 100;
+  cart.items = items.map(i => ({ ...i, paid: false }));
+  cart.total = total;
+
+  await db.carts.save(cart);
+  log('checkout', user.id, total);
+  return { ok: true, total, count: items.length };
+}
+
+export function applyCoupon(cart, code) {
+  const c = COUPONS[code.trim().toUpperCase()];
+  if (!c || c.until < Date.now()) return cart;
+  cart.total = Math.max(0, cart.total - c.amount);
+  return cart;
+}
+
+export function summary(cart) {
+  const rows = cart.items.map(i => {
+    return `${i.qty} x ${i.sku}   ${i.price.toFixed(2)}`;
+  });
+  return rows.join('\n') + `\ntotal: ${cart.total}`;
+}
+</script>
+<script id="main">
+const q=new URLSearchParams(location.search);
+
+// ---------- layout ----------
+const W=1080,H=1920,CW=12,CH=20,COLS=90,ROWS=56;
+const SY=150,SH=ROWS*CH,PY=SY+SH;           // header | editor | code panel
+const MONO="'JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace";
+const TOP=4,CODE=7,BG='#0b0d12';             // first code row, first code column
+const CURSOR_IN=6.3,SIGN_AT=19.2,BUSTED=22,END=24;
+const MESSAGE='> 12/12 tests passed. ship it.',MESSAGE2='> ...it works on my machine.';
+
+const cv=document.getElementById('c'),cx=cv.getContext('2d');
+const sc=document.createElement('canvas'),gc=document.createElement('canvas'),wc=document.createElement('canvas');
+sc.width=gc.width=wc.width=W;sc.height=gc.height=wc.height=SH;
+const sx=sc.getContext('2d'),gx=gc.getContext('2d'),wx=wc.getContext('2d');
+
+// ---------- helpers ----------
+function hash(x,y){let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)|0;
+  h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296}
+const clamp=v=>v<0?0:v>1?1:v, ease=p=>1-Math.pow(1-p,3);
+let T=0;                                     // the clock, in seconds
+
+// ---------- the character grid ----------
+const N=COLS*ROWS,CHR=new Array(N),R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N);
+const GLOW=new Uint8Array(N);
+function put(x,y,ch,r,g,b,glow=0){x=Math.round(x);y=Math.round(y);
+  if(x<0||y<0||x>=COLS||y>=ROWS)return;const k=y*COLS+x;
+  CHR[k]=ch;R[k]=r;G[k]=g;B[k]=b;GLOW[k]=glow?1:0}
+function tint(x,y,ch,c,k=1,glow=0){put(x,y,ch,c[0]*k,c[1]*k,c[2]*k,glow)}
+function text(x,y,s,c,k=1,glow=0){for(let i=0;i<s.length;i++)if(s[i]!==' ')tint(x+i,y,s[i],c,k,glow)}
+
+// ---------- palettes ----------
+const INK={k:[.78,.47,.86],s:[.6,.76,.45],n:[.86,.6,.38],f:[.4,.66,.94],i:[.74,.77,.82],p:[.5,.53,.6]};
+const FRAME=[.3,.33,.4],GUTTER=[.32,.35,.42],DIM=[.5,.53,.6],BRIGHT=[1.05,1.08,1.12];
+const BAD=[1.15,.25,.25],FIX=[.5,1.3,.62],PASS=[.45,1.15,.55],FAIL=[1.2,.32,.3];
+const BODY=[1.35,.42,.22],LEGS=[.85,.3,.18],SHY=[.8,.5,1.35],HAND=[1.4,1.4,1.45],SPLAT=[1.3,.7,.25];
+const GL='#%&?!$0~';
+
+// ---------- the file: tokens get their colours once ----------
+const FILE=document.getElementById('file').textContent.replace(/^\n/,'').replace(/\n$/,'').split('\n');
+const JSKW=/^(import|from|const|let|export|async|function|if|return|throw|new|for|await)$/;
+const FCOL=FILE.map(line=>{const c=[],re=/('[^']*'|`[^`]*`)|(\d+)|([A-Za-z_$]\w*)(?=\s*\()|([A-Za-z_$]\w*)|(.)/g;let m;
+  while((m=re.exec(line))){const k=m[1]?'s':m[2]?'n':m[3]?(JSKW.test(m[3])?'k':'f'):m[4]?(JSKW.test(m[4])?'k':'i'):'p';
+    for(let i=0;i<m[0].length;i++)c.push(k)}return c});
+const BRACES=[];FILE.forEach((l,i)=>{for(let j=0;j<l.length;j++)if(l[j]==='{')BRACES.push([i,j])});
+
+// ---------- the cast ----------
+const CAST=[
+  {name:'typo',      at:2.5,nest:.08,fix:'fixed: lenght -> length'},
+  {name:'off-by-one',at:2.9,nest:.38,fix:'fixed: i <= n -> i < n'},
+  {name:'undefined', at:3.3,nest:.62,fix:'fixed: undefined is not a function'},
+  {name:'NaN',       at:3.7,nest:.22,fix:'fixed: NaN !== NaN'},
+  {name:'race',      at:4.2,nest:.5, fix:'fixed: race condition',big:1},
+  {name:'deadlock',  at:-1,          fix:'fixed: deadlock'},
+  {name:'heisenbug', at:-1,          fix:'fixed: heisenbug (probably)',shy:1},
+  {name:'sneaky',    at:20.8,nest:.99,fix:''}];
+CAST.forEach((b,i)=>{b.id=i;b.calm=Infinity});
+const PLAN=[[7.3,0],[8.3,1,'miss'],[9.4,1],[10.5,2],[11.6,3],[12.9,4,'split'],[14.4,5],[15.8,6]];
+const BUGS=[],POP=[],CLICKS=[],DAMAGE=[],DMG=new Map(),EATEN=new Set();
+const cur={x:97,y:58,vx:0,vy:0,on:0};
+let NEXT=0;
+
+function bite(l,i,b){                        // a bug eats one character
+  const key=l+','+i;
+  if(!FILE[l]||!FILE[l][i]||FILE[l][i]===' '||EATEN.has(key))return;
+  const d={l,i,from:T,to:Infinity,by:b};
+  EATEN.add(key);DAMAGE.push(d);
+  if(!DMG.has(key))DMG.set(key,[]);DMG.get(key).push(d)}
+function glyph(l,i){                         // what one character of the file looks like now
+  const ch=FILE[l][i],ds=DMG.get(l+','+i);
+  if(ds){for(const d of ds)if(T>=d.from&&T<d.to)return [GL[(hash(i,l)*8+T*9|0)&7],BAD,0];
+    for(const d of ds)if(T>=d.to&&T<d.to+.6)return [ch,FIX,1]}
+  return [ch,INK[FCOL[l][i]],0]}
+function aim(){                              // where the hand wants to go
+  const p=PLAN[NEXT];
+  if(p){const b=CAST[p[1]];return [b.x,b.y,60]}
+  const s=CAST[7];
+  return T<BUSTED+.3||!s.alive?[46,27,9]:[s.x,s.y,5]}
+const near=b=>cur.on&&Math.hypot(b.x-cur.x,(b.y-cur.y)/.6)<1.2;
+function click(b,kind){
+  CLICKS.push({x:cur.x,y:cur.y,t:T});
+  if(kind==='miss'){                         // it hops away at the last moment
+    b.x+=b.x<47?2.5:-2.5;
+    POP.push({x:cur.x,y:cur.y,t:T,say:'missed by one',meh:1});return}
+  squash(b);if(kind==='split')split(b)}
+
+// ---------- the seven steps (the code panel shows these) ----------
+function editor(t){
+  // the file opens: each line slides in, coloured by its tokens
+  FILE.forEach((line,l)=>{
+    const k=ease(clamp(t*3-l/14)),dx=Math.round((1-k)*30);
+    if(!k)return;
+    text(1,TOP+l,String(l+1).padStart(4),GUTTER,k);
+    for(let i=0;i<line.length;i++){
+      if(line[i]===' ')continue;
+      const [ch,c,g]=glyph(l,i);
+      tint(CODE+i+dx,TOP+l,ch,c,k,g);
+    }
+  });
+}
+function hatch(b){
+  // a brace in the code cracks open and a bug climbs out
+  const [l,i]=BRACES[Math.floor(b.nest*(BRACES.length-1))];
+  Object.assign(b,{x:CODE+i,y:TOP+l,alive:1,born:T});
+  b.a=hash(b.id,1)*6.28;
+  b.v=(b.big?5:7)+hash(b.id,2)*4;      // cells per second
+  BUGS.push(b);
+  bite(l,i,b);                       // the brace: first meal
+}
+function crawl(b,dt){
+  // wander, bounce off the frame, panic near the cursor, eat
+  b.a+=(Math.sin(T*1.3+b.id*7)+Math.sin(T*2.9+b.id))*1.8*dt;
+  let v=b.v*(T<b.born+.6?.3:1);
+  const dx=b.x-cur.x,dy=(b.y-cur.y)/.6,d=Math.hypot(dx,dy);
+  if(cur.on&&d<13&&T<b.calm){b.a=Math.atan2(dy,dx);v*=2}
+  if(T>b.calm)v*=.12;                  // cornered, it freezes
+  b.x+=Math.cos(b.a)*v*dt;b.y+=Math.sin(b.a)*v*dt*.6;
+  if(b.x<9||b.x>85){b.a=Math.PI-b.a;b.x=b.x<9?9:85}
+  if(b.y<5||b.y>50){b.a=-b.a;b.y=b.y<5?5:50}
+  const l=Math.round(b.y)-TOP,i=Math.round(b.x)-CODE;
+  if(hash(i,l*7)<.6)bite(l,i,b);
+}
+function chase(dt){
+  // a hand on a mouse: a spring that overshoots, and a tremor
+  const [tx,ty,k]=aim(),damp=1.3*Math.sqrt(k);
+  cur.vx+=(k*(tx-cur.x)-damp*cur.vx)*dt;
+  cur.vy+=(k*(ty-cur.y)-damp*cur.vy)*dt;
+  cur.x+=cur.vx*dt+.03*Math.sin(T*17);
+  cur.y+=cur.vy*dt+.02*Math.sin(T*23);
+}
+function squash(b){
+  // click! the bug pops and the code it ate grows back
+  b.alive=0;
+  POP.push({x:b.x,y:b.y,t:T,say:b.fix});
+  for(const d of DAMAGE)if(d.by===b&&d.to>T){
+    const far=Math.hypot(d.i+CODE-b.x,(d.l+TOP-b.y)/.6);
+    d.to=T+.1+far/45;              // a wave, from the splat out
+    EATEN.delete(d.l+','+d.i);
+  }
+}
+function split(b){
+  // ...but fixing a race condition can hand you two new bugs
+  [5,6].forEach((n,s)=>{
+    Object.assign(CAST[n],{x:b.x,y:b.y,alive:1,born:T-.6});
+    Object.assign(CAST[n],{a:s?-.3:Math.PI+.3,v:8+s*2});
+    BUGS.push(CAST[n]);
+  });
+  POP.push({x:b.x,y:b.y+3,t:T+.5,say:'+2 new bugs',bad:1});
+}
+function ship(t){
+  // every test passes: a green wave rolls through the file
+  const wave=t*60-10;
+  for(let y=TOP;y<TOP+FILE.length;y++)for(let x=CODE;x<88;x++){
+    const d=wave-(x-CODE)-(y-TOP)*1.6,k=y*COLS+x;
+    if(!CHR[k]||d<0||d>12)continue;
+    const g=1-d/12;
+    R[k]+=(.5-R[k])*g;G[k]+=(1.35-G[k])*g;B[k]+=(.6-B[k])*g;
+    GLOW[k]=g>.6?1:0;
+  }
+}
+const STEPS=[[editor,.3],[hatch,2.5],[crawl,4.4],[chase,6.3],[squash,7.3],[split,12.9],[ship,16.8]]
+  .map(([fn,at],i,a)=>({fn,at,len:(a[i+1]?a[i+1][1]:SIGN_AT)-at}));
+
+// ---------- run the hunt once, 120 steps a second, and keep every frame ----------
+const FRAMES=[];
+{const dt=1/120,calm=()=>{const p=PLAN[NEXT];if(p)CAST[p[1]].calm=p[0]-.45};
+  calm();
+  for(let f=0;f<=END*120;f++){T=f*dt;
+    for(const b of CAST)if(b.at>=0&&!b.born&&T>=b.at)hatch(b);
+    while(PLAN[NEXT]&&T>=PLAN[NEXT][0]&&near(CAST[PLAN[NEXT][1]])){const [,n,kind]=PLAN[NEXT++];click(CAST[n],kind);calm()}
+    if(T>=CURSOR_IN){cur.on=1;chase(dt)}
+    for(const b of BUGS)if(b.alive)crawl(b,dt);
+    if(f%2===0)FRAMES.push({cx:cur.x,cy:cur.y,on:cur.on,bugs:BUGS.filter(b=>b.alive).map(b=>[b,b.x,b.y])})}}
+
+// ---------- drawing the actors ----------
+const BUG=[[' \\ / ','-(@)-',' / \\ '],[' \\ / ','\\(@)/',' | | ']];
+const BIG=[['\\ \\ / /','-(@@@)-','/ / \\ \\'],['\\ \\ / /','=(@@@)=','| | | |']];
+const ARROW=['|\\','| \\','|  \\','|   \\','|    \\',"|  .--'",'|/\\ \\','   \\ \\',"    '-'"];
+function failing(t){let n=0;for(const d of DAMAGE)if(t>=d.from&&t<d.to)n++;return Math.min(10,Math.ceil(n/5))}
+function chrome(t){
+  const k=ease(clamp(t/.3));if(!k)return;
+  text(1,1,'+'+'-'.repeat(86)+'+',FRAME,k);text(1,3,'+'+'-'.repeat(86)+'+',FRAME,k);
+  text(1,52,'+'+'-'.repeat(86)+'+',FRAME,k);text(1,54,'+'+'-'.repeat(86)+'+',FRAME,k);
+  for(const y of [2,...Array.from({length:48},(_,i)=>4+i),53]){tint(1,y,'|',FRAME,k);tint(88,y,'|',FRAME,k)}
+  tint(3,2,'o',[1.2,.4,.35],k);tint(5,2,'o',[1.2,.95,.35],k);tint(7,2,'o',[.45,1.1,.45],k);
+  text(11,2,'cart.js',BRIGHT,k);text(19,2,'- ~/shop/src',DIM,k);text(78,2,'[main*]',DIM,k)}
+function status(t,F){
+  const bad=failing(t),ok=12-bad,lx=Math.max(1,Math.round(F.cx)-CODE+1),ly=Math.max(1,Math.round(F.cy)-TOP+1);
+  const tag=bad?' FAIL ':' PASS ',c=bad?FAIL:PASS,glow=t>16.8&&t<19.5&&!bad;
+  text(3,53,tag,c,1,glow);
+  text(10,53,`tests ${String(ok).padStart(2)}/12`,c,1,glow);
+  text(27,53,`bugs ${F.bugs.length}`,F.bugs.length?FAIL:DIM);
+  text(40,53,`Ln ${ly}, Col ${lx}`,DIM);text(64,53,'UTF-8  JavaScript',DIM)}
+function bugs(F){
+  for(const [b,x,y] of F.bugs){
+    const S=b.big?BIG:BUG,f=S[(T*11+b.id*3|0)&1],w=f[0].length;
+    let k=1;
+    if(b.shy)k=clamp((Math.hypot(x-F.cx,(y-F.cy)/.6)-3)/9);   // vanishes when watched
+    if(k<.12)continue;
+    f.forEach((row,r)=>{for(let j=0;j<w;j++){const ch=row[j];if(ch===' ')continue;
+      const body='(@)'.includes(ch)&&r===1;
+      const eye=b.id===7&&ch==='@'&&Math.sin(T*3)>.9?'-':ch;
+      tint(Math.round(x)-(w>>1)+j,Math.round(y)-1+r,eye,body?(b.shy?SHY:BODY):LEGS,k,body)}});
+  }}
+function pops(t){
+  for(const c of CLICKS){const a=t-c.t;if(a<0||a>.35)continue;     // click ripple
+    const r=1+a*16;for(let s=0;s<24;s++){const q=s/24*6.283;
+      tint(c.x+Math.cos(q)*r,c.y+Math.sin(q)*r*.6,a<.15?'o':'.',HAND,1-a/.35,1)}}
+  for(const p of POP){const a=t-p.t;if(a<0||a>2)continue;
+    if(!p.meh&&!p.bad&&a<.7)for(let s=0;s<14;s++){               // splat
+      const q=s/14*6.283+hash(s,p.t*9)*.5,d=a*(10+hash(s,3)*12);
+      tint(p.x+Math.cos(q)*d,p.y+Math.sin(q)*d*.6,a<.2?'*':a<.45?'+':'.',SPLAT,1-a/.7,1)}
+    if(!p.meh&&!p.bad&&a<1)text(Math.round(p.x)-1,Math.round(p.y),'x_x',LEGS,1-a);
+    const s=p.say.slice(0,a*45|0),fade=a>1.6?1-(a-1.6)/.4:1;
+    const x=Math.max(8,Math.min(87-p.say.length,Math.round(p.x-p.say.length/2)));
+    const ly=Math.round(p.y-2-a*1.5);
+    for(let i=-1;i<=s.length;i++)put(x+i,ly,' ',0,0,0);
+    text(x,ly,s,p.meh?[1.2,1,.5]:p.bad?FAIL:FIX,fade,1)}}
+function hand(F){
+  if(!F.on)return;
+  const press=CLICKS.some(c=>T-c.t>=0&&T-c.t<.1);
+  ARROW.forEach((row,r)=>{const y=Math.round(F.cy)+r+(press?1:0),x0=Math.round(F.cx);
+    const a=row.search(/\S/),b=row.trimEnd().length;    // the hollow inside gets cleared
+    for(let j=a;j<b;j++){const ch=row[j];
+      if(ch!==' ')tint(x0+j,y,ch,HAND,press?.8:1,1);else put(x0+j,y,' ',0,0,0)}})}
+
+// ---------- painting ----------
+const css=(r,g,b)=>`rgb(${Math.min(255,r*230)|0},${Math.min(255,g*230)|0},${Math.min(255,b*230)|0})`;
+function paint(){
+  sx.fillStyle=BG;sx.fillRect(0,0,W,SH);gx.clearRect(0,0,W,SH);
+  wx.fillStyle=BG;wx.fillRect(0,0,W,SH);
+  for(let k=0;k<N;k++){if(!CHR[k])continue;
+    wx.fillStyle=css(R[k],G[k],B[k]);wx.fillRect(k%COLS*CW,(k/COLS|0)*CH,CW,CH)}
+  sx.save();sx.filter='blur(8px)';sx.globalAlpha=.22;sx.drawImage(wc,0,0);sx.restore();
+  sx.font='bold 19px '+MONO;sx.textAlign='center';sx.textBaseline='middle';
+  for(let k=0;k<N;k++){const ch=CHR[k];if(!ch)continue;
+    const x=k%COLS,y=k/COLS|0,c=css(R[k],G[k],B[k]);
+    sx.fillStyle=c;sx.fillText(ch,x*CW+CW/2,y*CH+CH/2+1);
+    if(GLOW[k]){gx.fillStyle=c;gx.fillRect(x*CW,y*CH+3,CW,CH-6)}}
+  cx.drawImage(sc,0,SY);
+  cx.save();cx.globalCompositeOperation='lighter';
+  cx.filter='blur(14px)';cx.globalAlpha=.55;cx.drawImage(gc,0,SY);
+  cx.filter='blur(4px)';cx.globalAlpha=.35;cx.drawImage(gc,0,SY);
+  cx.restore()}
+
+// ---------- header: the terminal line and live counts ----------
+function header(T,F){
+  cx.fillStyle=BG;cx.fillRect(0,0,W,SY);cx.textBaseline='alphabetic';
+  cx.font='600 27px '+MONO;cx.textAlign='left';cx.fillStyle='#7ee787';cx.fillText('~/art $',44,72);
+  const cmd='node bug_hunt.js'.slice(0,Math.max(0,T*45|0)),x0=44+cx.measureText('~/art $ ').width;
+  cx.fillStyle='#e8ebf2';cx.fillText(cmd,x0,72);
+  cx.font='21px '+MONO;cx.textAlign='right';cx.fillStyle='rgba(200,208,224,.6)';
+  cx.fillText('t '+T.toFixed(2).padStart(5,'0')+'s',W-44,72);cx.textAlign='left';
+  if(T>SIGN_AT){const late=T>BUSTED,m=late?MESSAGE2:MESSAGE,a=T-(late?BUSTED:SIGN_AT);
+    cx.font='600 25px '+MONO;cx.fillStyle=late?'#ff8a80':'#7ee787';cx.fillText(m.slice(0,a*26|0),44,120);return}
+  const fixed=POP.filter(p=>p.t<=T&&!p.meh&&!p.bad).length,ok=12-failing(T);
+  cx.fillStyle='rgba(200,208,224,.72)';
+  cx.fillText(`bugs in the code ${String(F.bugs.length).padStart(2,'0')}   fixed ${fixed}   tests ${String(ok).padStart(2,'0')}/12`,44,120)}
+
+// ---------- code panel: types the running step's real source ----------
+const SRC=document.getElementById('main').textContent;
+const KW=/^(function|const|let|for|if|return|else|continue|of)$/;
+const PAL={k:'#ff7b93',f:'#7fd1ff',n:'#f5c451',s:'#a5e07a',c:'#5f6b80',i:'#d6dbe6',p:'#8a93a6'};
+function lex(line){const out=[],re=/(\/\/.*$)|('[^']*')|(\d*\.?\d+)|([A-Za-z_]\w*)(?=\s*\()|([A-Za-z_]\w*)|(\s+)|(.)/g;let m;
+  while((m=re.exec(line)))out.push([m[0],m[1]?'c':m[2]?'s':m[3]?'n':m[4]?(KW.test(m[4])?'k':'f'):m[5]?(KW.test(m[5])?'k':'i'):'p']);
+  return out}
+STEPS.forEach(s=>{const src=s.fn.toString();s.lines=src.split('\n').map(lex);
+  s.chars=src.length;s.first=SRC.slice(0,SRC.indexOf(src)).split('\n').length});
+function panel(T){
+  cx.fillStyle='#0a0d14';cx.fillRect(0,PY,W,H-PY);cx.fillStyle='#1c2233';cx.fillRect(0,PY,W,2);
+  let si=-1;STEPS.forEach((s,i)=>{if(T>=s.at)si=i});
+  cx.font='22px '+MONO;cx.textAlign='left';cx.textBaseline='alphabetic';
+  cx.fillStyle='#e8ebf2';cx.fillText('bug_hunt.js',44,PY+50);
+  cx.fillStyle='#7ee787';cx.fillRect(44,PY+62,cx.measureText('bug_hunt.js').width,3);
+  for(let i=0;i<STEPS.length;i++){cx.fillStyle=i<si?'#7ee787':i===si?'#c8f7c5':'#262d40';
+    cx.fillRect(W-44-(STEPS.length-i)*30,PY+34,22,22)}
+  if(si>=0){cx.textAlign='right';cx.fillStyle='rgba(200,208,224,.6)';
+    cx.fillText(`step ${si+1}/${STEPS.length}  ${STEPS[si].fn.name}()`,W-44-STEPS.length*30-18,PY+52);cx.textAlign='left'}
+  cx.fillStyle='#161a26';cx.fillRect(0,PY+84,W,1);
+  cx.font='23px '+MONO;const cw=cx.measureText('M').width,LH=34,y0=PY+136;
+  const blink=Math.sin(T*9)>0;
+  if(si<0){if(blink){cx.fillStyle='#7ee787';cx.fillRect(104,y0-24,cw,30)}return}
+  const s=STEPS[si];let left=Math.floor((T-s.at)*s.chars/(s.len*.75)),cxp=104,cyp=y0;
+  for(let l=0;l<s.lines.length&&left>=0;l++){const y=y0+l*LH;
+    cx.textAlign='right';cx.fillStyle='#3d4558';cx.fillText(String(s.first+l),82,y);cx.textAlign='left';
+    let x=104;
+    for(const [tx,k] of s.lines[l]){if(left<=0)break;const v=tx.slice(0,left);left-=v.length;
+      cx.fillStyle=PAL[k];cx.fillText(v,x,y);x+=v.length*cw}
+    cxp=x;cyp=y;left--}
+  if(left<0||blink){cx.fillStyle='#7ee787';cx.fillRect(cxp+2,cyp-24,cw*.6,30)}}
+
+// ---------- one frame ----------
+function renderAt(t){
+  T=t;CHR.fill('');R.fill(0);G.fill(0);B.fill(0);GLOW.fill(0);
+  const F=FRAMES[Math.max(0,Math.min(FRAMES.length-1,Math.round(t*60)))];
+  chrome(t);status(t,F);
+  if(t>=.3)editor(t-.3);
+  if(t>=16.8)ship(t-16.8);
+  bugs(F);pops(t);hand(F);
+  paint();header(T,F);panel(T)}
+window.renderAt=renderAt;window.END=END;
+
+function fit(){const k=Math.min(innerWidth/W,innerHeight/H);
+  Object.assign(cv.style,{width:W*k+'px',height:H*k+'px',left:(innerWidth-W*k)/2+'px',top:(innerHeight-H*k)/2+'px'})}
+addEventListener('resize',fit);fit();
+if(q.has('t'))renderAt(+q.get('t'));
+else if(!q.has('render')){let t0=performance.now();cv.onclick=()=>t0=performance.now();
+  (function loop(){renderAt((performance.now()-t0)/1000);requestAnimationFrame(loop)})()}
+</script>
+</body></html>

@@ -7,6 +7,7 @@ Pictures drawn with nothing but text characters. Each one is a single HTML file:
 | | Piece | Live demo | Code |
 |---|---|---|---|
 | <img src="sunflowers/preview.png" width="120"> | **Sunflowers** (video) | [watch](sunflowers/sunflowers.mp4) | [sunflowers/](sunflowers/) |
+| <img src="bug-hunt/preview.png" width="120"> | **Bug hunt** | [open](https://alpersahin13.github.io/ascii-art/bug-hunt/) | [bug-hunt/](bug-hunt/) |
 | <img src="the-kiss/preview.png" width="120"> | **The Kiss** (Klimt, 1908) | [open](https://alpersahin13.github.io/ascii-art/the-kiss/) | [the-kiss/](the-kiss/) |
 | <img src="starry-night/preview.png" width="120"> | **The Starry Night** (Van Gogh, 1889) | [open](https://alpersahin13.github.io/ascii-art/starry-night/) | [starry-night/](starry-night/) |
 | <img src="xmas-tree/media/poster.png" width="120"> | **Christmas tree** | [open](https://alpersahin13.github.io/ascii-art/xmas-tree/) | [xmas-tree/](xmas-tree/) |
